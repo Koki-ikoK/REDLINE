@@ -1,6 +1,7 @@
 import SwiftUI
 import SwiftData
 import Combine
+import UniformTypeIdentifiers
 
 struct SetRecord: Equatable, Codable {
     var weight: Double
@@ -94,42 +95,10 @@ struct WorkoutDetailView: View {
             }
         }
         .navigationBarBackButtonHidden(true)
-        .toolbar {
-            ToolbarItem(placement: .navigationBarLeading) {
-                if !showResult && !showInputCard {
-                    Button {
-                        dismiss()
-                    } label: {
-                        HStack(spacing: 4) {
-                            Image(systemName: "chevron.down")
-                            Text("MINIMIZE")
-                        }
-                        .font(.custom("AvenirNext-Bold", size: 12))
-                        .foregroundColor(.gray)
-                    }
-                }
-            }
-            ToolbarItem(placement: .navigationBarTrailing) {
-                if !showResult && !showInputCard {
-                    Button {
-                        withAnimation { showResult = true }
-                    } label: {
-                        Text("FINISH")
-                            .font(.custom("AvenirNext-Bold", size: 14))
-                            .foregroundColor(.black)
-                            .padding(.horizontal, 16)
-                            .padding(.vertical, 6)
-                            .background(Color.white)
-                            .clipShape(Capsule())
-                    }
-                }
-            }
-        }
+        .toolbarBackground(.hidden, for: .navigationBar)
         .toolbar(.hidden, for: .tabBar)
         .onAppear { 
             sessionManager.startSession(with: routine) 
-            let driverName = UserDefaults.standard.string(forKey: "driverName") ?? "GUEST"
-            FirebaseManager.shared.updateLiveTelemetry(ownerName: driverName, routineTitle: routine.title, exercise: routine.exercises.first?.name ?? "READY", set: 1)
         }
         .onChange(of: scenePhase) { oldPhase, newPhase in 
             if newPhase == .background { sessionManager.saveDraft() }
@@ -142,6 +111,9 @@ struct WorkoutDetailView: View {
     
     private var mainWorkoutContentView: some View {
         VStack(spacing: 0) {
+            // 💥 カスタムナビゲーションバー (システム枠線を排除するため)
+            customTopBar
+            
             timerHeaderView
             ScrollView {
                 exerciseListView
@@ -149,6 +121,42 @@ struct WorkoutDetailView: View {
         }
         .transition(.opacity.combined(with: .scale(scale: 0.95)))
         .zIndex(1)
+    }
+
+    private var customTopBar: some View {
+        HStack {
+            // MINIMIZE ボタン
+            HStack(spacing: 4) {
+                Image(systemName: "chevron.down")
+                Text("MINIMIZE")
+            }
+            .font(.custom("AvenirNext-Bold", size: 12))
+            .foregroundColor(.gray)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+            .background(Color.white.opacity(0.05))
+            .clipShape(Capsule())
+            .onTapGesture {
+                dismiss()
+            }
+            
+            Spacer()
+            
+            // FINISH ボタン (白塗り・黒文字・枠線なし)
+            Text("FINISH")
+                .font(.custom("AvenirNext-Bold", size: 14))
+                .foregroundColor(.black)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
+                .background(Color.white)
+                .clipShape(Capsule())
+                .onTapGesture {
+                    withAnimation { showResult = true }
+                }
+        }
+        .padding(.horizontal, 20)
+        .padding(.top, 10)
+        .padding(.bottom, 5)
     }
     
     private var exerciseListView: some View {
@@ -169,25 +177,33 @@ struct WorkoutDetailView: View {
                     }
                 }.padding(.top, 40)
             } else {
-                let safeExercises = sessionManager.activeExercises.sorted(by: { $0.orderIndex < $1.orderIndex })
+                // 💥 修正：完了した種目を下に、未完了を上にソート
+                // 未完了は orderIndex 順、完了済みもその中で orderIndex 順に並ぶため、
+                // 終わったものから順次下に溜まっていく挙動になります。
+                let sortedExercises = sessionManager.activeExercises.sorted { a, b in
+                    let aDone = isExerciseCompleted(ex: a)
+                    let bDone = isExerciseCompleted(ex: b)
+                    if aDone != bDone {
+                        return !aDone // 未完了(false)が先、完了(true)が後
+                    }
+                    return a.orderIndex < b.orderIndex
+                }
                 
-                ForEach(Array(safeExercises.enumerated()), id: \.element.id) { index, ex in
+                ForEach(sortedExercises, id: \.id) { ex in
                     WorkoutCardView(
                         ex: ex,
                         isExerciseCompleted: isExerciseCompleted(ex: ex),
                         completedSets: sessionManager.completedSets[ex.name] ?? [:],
-                        themeColor: routine.themeColor.toColor,
-                        onMoveUp: index > 0 ? {
-                            withAnimation(.spring()) { sessionManager.moveExercise(from: index, to: index - 1) }
-                        } : nil,
-                        onMoveDown: index < safeExercises.count - 1 ? {
-                            withAnimation(.spring()) { sessionManager.moveExercise(from: index, to: index + 1) }
-                        } : nil
+                        themeColor: routine.themeColor.toColor
                     ) { (setNum: Int) in
                         let impact = UIImpactFeedbackGenerator(style: .medium)
                         impact.impactOccurred()
                         startEdit(ex: ex, setNum: setNum)
                     }
+                    .onDrag {
+                        return NSItemProvider(object: ex.id.uuidString as NSString)
+                    }
+                    .onDrop(of: [UTType.plainText], delegate: WorkoutDropDelegate(item: ex, sessionManager: sessionManager))
                 }
             }
             
@@ -377,9 +393,6 @@ struct WorkoutDetailView: View {
         currentEditingExName = ex.name
         currentEditingSetNum = setNum
         
-        let driverName = UserDefaults.standard.string(forKey: "driverName") ?? "GUEST"
-        FirebaseManager.shared.updateLiveTelemetry(ownerName: driverName, routineTitle: routine.title, exercise: ex.name, set: setNum)
-        
         if let currentSessionSets = sessionManager.completedSets[ex.name], let lastSetRecord = currentSessionSets[setNum] {
             editingWeight = lastSetRecord.weight
             editingReps = lastSetRecord.reps
@@ -400,6 +413,37 @@ struct WorkoutDetailView: View {
         guard let sets = sessionManager.completedSets[ex.name] else { return false }
         for setNum in 1...ex.sets { if sets[setNum] == nil { return false } }
         return true
+    }
+}
+
+// MARK: - 💥 追加：ワークアウト中用のドロップDelegate
+struct WorkoutDropDelegate: DropDelegate {
+    let item: RoutineExercise
+    let sessionManager: WorkoutSessionManager
+
+    func performDrop(info: DropInfo) -> Bool {
+        return true
+    }
+
+    func dropEntered(info: DropInfo) {
+        guard let itemProvider = info.itemProviders(for: [UTType.plainText]).first else { return }
+        
+        itemProvider.loadObject(ofClass: NSString.self) { string, _ in
+            guard let draggedIDString = string as? String,
+                  let draggedID = UUID(uuidString: draggedIDString),
+                  draggedID != item.id else { return }
+            
+            DispatchQueue.main.async {
+                let from = sessionManager.activeExercises.firstIndex(where: { $0.id == draggedID })
+                let to = sessionManager.activeExercises.firstIndex(where: { $0.id == item.id })
+                
+                if let from = from, let to = to {
+                    withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) {
+                        sessionManager.moveExercise(from: from, to: to)
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -440,7 +484,7 @@ struct ResultView: View {
                     } label: {
                         HStack {
                             Image(systemName: "paperplane.fill")
-                            Text("POST TO FEED")
+                            Text("SHARE RESULT")
                         }
                         .font(.headline.bold())
                         .foregroundColor(.black)
@@ -468,8 +512,6 @@ struct ResultView: View {
                             }
                         }
                         modelContext.insert(newLog)
-                        FirebaseManager.shared.uploadWorkoutLog(newLog)
-                        FirebaseManager.shared.clearLiveTelemetry(ownerName: ownerName)
                         UserStatusManager.shared.finishTraining()
                         
                         WorkoutSessionManager.shared.endSession()
@@ -485,19 +527,10 @@ struct ResultView: View {
         .sheet(isPresented: $showShareCockpit) {
             ShareCockpitView(
                 routineName: routine.title,
-                routineID: routine.id.uuidString,
                 driverName: UserDefaults.standard.string(forKey: "driverName") ?? "GUEST",
                 totalVolume: Int(calculateTotalVolume),
                 totalTime: formatTime(secondsElapsed),
-                themeColor: routine.themeColor.toColor,
-                isPublic: routine.isPublic, // 💥 追加
-                onPosted: {
-                    // 💥 投稿完了後に自動でガレージに戻る
-                    FirebaseManager.shared.clearLiveTelemetry(ownerName: UserDefaults.standard.string(forKey: "driverName") ?? "GUEST")
-                    UserStatusManager.shared.finishTraining()
-                    WorkoutSessionManager.shared.endSession()
-                    isRootActive = false
-                }
+                themeColor: routine.themeColor.toColor
             )
         }
     }
@@ -533,8 +566,6 @@ struct WorkoutCardView: View {
     let isExerciseCompleted: Bool
     let completedSets: [Int: SetRecord]
     let themeColor: Color
-    var onMoveUp: (() -> Void)? = nil // 💥 並び替え用
-    var onMoveDown: (() -> Void)? = nil // 💥 並び替え用
     let onSetTapped: (Int) -> Void
     
     var body: some View {
@@ -545,7 +576,8 @@ struct WorkoutCardView: View {
                         Text(ex.name)
                             .font(.system(size: 22, weight: .black))
                             .foregroundColor(.white)
-                            .lineLimit(1)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .multilineTextAlignment(.leading)
                             .minimumScaleFactor(0.8)
                         
                         HStack(spacing: 6) {
@@ -561,16 +593,11 @@ struct WorkoutCardView: View {
                 Spacer(minLength: 10)
                 
                 HStack(spacing: 12) {
-                    // 並び替えボタン
-                    VStack(spacing: 4) {
-                        if let onMoveUp = onMoveUp {
-                            Button(action: onMoveUp) { Image(systemName: "chevron.up").font(.caption.bold()).foregroundColor(.gray.opacity(0.6)) }
-                        }
-                        if let onMoveDown = onMoveDown {
-                            Button(action: onMoveDown) { Image(systemName: "chevron.down").font(.caption.bold()).foregroundColor(.gray.opacity(0.6)) }
-                        }
-                    }
-                    .padding(.trailing, 4)
+                    // 💥 修正：上下矢印を廃止し、3本バー（ハンドル）を表示
+                    Image(systemName: "line.3.horizontal")
+                        .font(.title3.bold())
+                        .foregroundColor(.gray.opacity(0.4))
+                        .padding(.trailing, 4)
 
                     Text("\(ex.sets) SETS")
                         .font(.custom("AvenirNext-Bold", size: 12))
@@ -691,9 +718,14 @@ struct MissionShiftView: View {
     var body: some View {
         ZStack {
             Circle().fill(Color(white: 0.05)).frame(width: 250, height: 250).shadow(color: .black.opacity(0.8), radius: 10, y: 5)
-            Circle().fill(LinearGradient(colors: [Color(white: 0.85), Color(white: 0.65), Color(white: 0.75)], startPoint: .topLeading, endPoint: .bottomTrailing))
+            
+            // 💥 背景の溝：移動ルートに応じて色を変える
+            shiftGateBackground
+                .frame(width: colW * 2 + gateThickness + 4, height: rowH * 2 + gateThickness)
+            
+            // 💥 Liquid Glass（グラデーションや枠線）を排除し、シンプルなマットシルバーに変更
+            Circle().fill(Color(white: 0.8))
                 .frame(width: 220, height: 220)
-                .overlay(Circle().stroke(Color.white.opacity(0.6), lineWidth: 1.5))
                 .shadow(color: .black.opacity(0.8), radius: 4, y: 2)
                 .mask(ZStack { Rectangle().fill(Color.white); shiftGateHoles }.compositingGroup())
             bolts; gearNumbers; shiftKnob
@@ -702,6 +734,75 @@ struct MissionShiftView: View {
         .onAppear { syncState() }
         .onChange(of: completedSetsCount) { _, _ in syncState() }
     }
+    
+    private var shiftGateBackground: some View {
+        ZStack {
+            // 1. ベースのHパターン (非常に薄い灰色)
+            // compositingGroupを使うことで、内部のパーツが重なっても色が濃くならない
+            Group {
+                ForEach(GateSegment.allCases, id: \.self) { seg in
+                    segmentView(for: seg)
+                }
+            }
+            .foregroundColor(Color.white.opacity(0.1)) // 灰色をさらに薄く
+            .compositingGroup()
+            
+            // 2. アクティブなセグメント (黒)
+            // 推奨ルートのみを黒で上書き
+            ForEach(GateSegment.allCases, id: \.self) { seg in
+                if isSegmentActive(seg) {
+                    segmentView(for: seg)
+                        .foregroundColor(.black)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func segmentView(for segment: GateSegment) -> some View {
+        switch segment {
+        case .leftJunction: Rectangle().frame(width: gateThickness, height: gateThickness).offset(x: -colW)
+        case .centerJunction: Rectangle().frame(width: gateThickness, height: gateThickness)
+        case .rightJunction: Rectangle().frame(width: gateThickness, height: gateThickness).offset(x: colW)
+        case .leftHorizontal: Rectangle().frame(width: colW - gateThickness, height: gateThickness).offset(x: -colW/2)
+        case .rightHorizontal: Rectangle().frame(width: colW - gateThickness, height: gateThickness).offset(x: colW/2)
+        case .leftTop: Rectangle().frame(width: gateThickness, height: rowH).offset(x: -colW, y: -rowH/2)
+        case .leftBottom: Rectangle().frame(width: gateThickness, height: rowH).offset(x: -colW, y: rowH/2)
+        case .centerTop: Rectangle().frame(width: gateThickness, height: rowH).offset(y: -rowH/2)
+        case .centerBottom: Rectangle().frame(width: gateThickness, height: rowH).offset(y: rowH/2)
+        case .rightTop: Rectangle().frame(width: gateThickness, height: rowH).offset(x: colW, y: -rowH/2)
+        case .rightBottom: Rectangle().frame(width: gateThickness, height: rowH).offset(x: colW, y: rowH/2)
+        }
+    }
+
+    private enum GateSegment: CaseIterable {
+        case leftHorizontal, rightHorizontal
+        case leftTop, leftBottom, centerTop, centerBottom, rightTop, rightBottom
+        case leftJunction, centerJunction, rightJunction
+    }
+
+    private func isSegmentActive(_ segment: GateSegment) -> Bool {
+        // 現在のギアに基づいた推奨ルートのハイライト
+        switch currentGear {
+        case 0: // N -> 1 (中央左と左上を黒く)
+            return segment == .centerJunction || segment == .leftHorizontal || segment == .leftJunction || segment == .leftTop
+        case 1: // 1 -> 2 (左の上と下を黒く)
+            return segment == .leftTop || segment == .leftJunction || segment == .leftBottom
+        case 2: // 2 -> 3
+            return segment == .leftBottom || segment == .leftJunction || segment == .leftHorizontal || segment == .centerJunction || segment == .centerTop
+        case 3: // 3 -> 4
+            return segment == .centerTop || segment == .centerJunction || segment == .centerBottom
+        case 4: // 4 -> 5
+            return segment == .centerBottom || segment == .centerJunction || segment == .rightHorizontal || segment == .rightJunction || segment == .rightTop
+        case 5: // 5 -> 6
+            return segment == .rightTop || segment == .rightJunction || segment == .rightBottom
+        case 6: // DONE
+            return segment == .rightBottom
+        default:
+            return false
+        }
+    }
+    
     private var shiftGateHoles: some View {
         ZStack {
             RoundedRectangle(cornerRadius: 6).fill(Color.black).frame(width: colW * 2 + gateThickness + 4, height: gateThickness).blendMode(.destinationOut)

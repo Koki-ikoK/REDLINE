@@ -30,9 +30,6 @@ class WorkoutSessionManager: ObservableObject {
         if let routine = activeRoutine {
             UserDefaults.standard.removeObject(forKey: "draft_\(routine.id.uuidString)")
             UserDefaults.standard.removeObject(forKey: "activeWorkoutId")
-            
-            let driverName = UserDefaults.standard.string(forKey: "driverName") ?? "GUEST"
-            FirebaseManager.shared.clearLiveTelemetry(ownerName: driverName)
         }
         self.activeRoutine = nil
         self.completedSets = [:]

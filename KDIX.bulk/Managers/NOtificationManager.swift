@@ -62,24 +62,4 @@ class NotificationManager: NSObject, UNUserNotificationCenterDelegate {
             UNUserNotificationCenter.current().add(request)
         }
     }
-    
-    // 💥 追加：ニトロ受信時の即時通知
-    func showNitroAlert(from sender: String) {
-        let content = UNMutableNotificationContent()
-        content.title = "⚡️ NITRO RECEIVED!"
-        content.body = "\(sender) からニトロを受け取りました！"
-        content.sound = UNNotificationSound(named: UNNotificationSoundName(rawValue: "shift_up.mp3"))
-        
-        let request = UNNotificationRequest(
-            identifier: "Nitro_\(UUID().uuidString)",
-            content: content,
-            trigger: nil // 即時
-        )
-        
-        UNUserNotificationCenter.current().add(request) { error in
-            if let error = error {
-                print("❌ 通知の送信失敗: \(error)")
-            }
-        }
-    }
 }

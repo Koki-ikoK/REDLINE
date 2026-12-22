@@ -192,7 +192,7 @@ struct ShareResultImageView: View {
             
             Spacer()
             
-            Text("KDIX.bulk").font(.system(size: 12, weight: .black, design: .monospaced)).foregroundColor(themeColor)
+            Text("REDLINE").font(.system(size: 12, weight: .black, design: .monospaced)).foregroundColor(themeColor)
         }
         .frame(maxWidth: .infinity)
         .background(Color.black)

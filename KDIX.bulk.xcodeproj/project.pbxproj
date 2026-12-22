@@ -7,8 +7,6 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
-		E7271DCA2FC4125800A113C6 /* FirebaseAuth in Frameworks */ = {isa = PBXBuildFile; productRef = E7271DC92FC4125800A113C6 /* FirebaseAuth */; };
-		E7271DCC2FC4125800A113C6 /* FirebaseFirestore in Frameworks */ = {isa = PBXBuildFile; productRef = E7271DCB2FC4125800A113C6 /* FirebaseFirestore */; };
 		E72A1BB52F88031800FCAD0C /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = E72A1BB42F88031800FCAD0C /* Assets.xcassets */; };
 /* End PBXBuildFile section */
 
@@ -49,8 +47,6 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				E7271DCA2FC4125800A113C6 /* FirebaseAuth in Frameworks */,
-				E7271DCC2FC4125800A113C6 /* FirebaseFirestore in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -118,8 +114,6 @@
 			);
 			name = KDIX.bulk;
 			packageProductDependencies = (
-				E7271DC92FC4125800A113C6 /* FirebaseAuth */,
-				E7271DCB2FC4125800A113C6 /* FirebaseFirestore */,
 			);
 			productName = KDIX.bulk;
 			productReference = E72A1B6A2F817E4C00FCAD0C /* KDIX.bulk.app */;
@@ -198,9 +192,6 @@
 			);
 			mainGroup = E72A1B612F817E4C00FCAD0C;
 			minimizedProjectReferenceProxies = 1;
-			packageReferences = (
-				E7271DC82FC4125800A113C6 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */,
-			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = E72A1B6B2F817E4C00FCAD0C /* Products */;
 			projectDirPath = "";
@@ -593,29 +584,7 @@
 		};
 /* End XCConfigurationList section */
 
-/* Begin XCRemoteSwiftPackageReference section */
-		E7271DC82FC4125800A113C6 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */ = {
-			isa = XCRemoteSwiftPackageReference;
-			repositoryURL = "https://github.com/firebase/firebase-ios-sdk";
-			requirement = {
-				kind = upToNextMajorVersion;
-				minimumVersion = 12.13.0;
-			};
-		};
-/* End XCRemoteSwiftPackageReference section */
 
-/* Begin XCSwiftPackageProductDependency section */
-		E7271DC92FC4125800A113C6 /* FirebaseAuth */ = {
-			isa = XCSwiftPackageProductDependency;
-			package = E7271DC82FC4125800A113C6 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
-			productName = FirebaseAuth;
-		};
-		E7271DCB2FC4125800A113C6 /* FirebaseFirestore */ = {
-			isa = XCSwiftPackageProductDependency;
-			package = E7271DC82FC4125800A113C6 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
-			productName = FirebaseFirestore;
-		};
-/* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = E72A1B622F817E4C00FCAD0C /* Project object */;
 }

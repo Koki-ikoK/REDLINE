@@ -106,7 +106,6 @@ struct RoutineBuilderView: View {
     
     @State private var routineName: String = ""
     @State private var selectedColor: String = "cyan"
-    @State private var isPublic: Bool = false // 💥 追加
     @State private var partsList: [DraftExercise] = []
     
     @AppStorage("driverName") private var myDriverName = "GUEST" // 💥 追加
@@ -146,7 +145,6 @@ struct RoutineBuilderView: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 32) {
                         buildNameSection
-                        visibilitySection // 💥 追加
                         neonAccentSection
                         partsListSection
                     }
@@ -165,7 +163,6 @@ struct RoutineBuilderView: View {
         .onAppear {
             if let routine = routineToEdit {
                 routineName = routine.title; selectedColor = routine.themeColor
-                isPublic = routine.isPublic // 💥 追加
                 // 既存の種目をDraftExerciseに変換してロード
                 partsList = routine.exercises.sorted(by: { $0.orderIndex < $1.orderIndex }).map { ex in
                     let master = allMasterExercises.first(where: { $0.name == ex.name }) ?? 
@@ -265,7 +262,12 @@ struct RoutineBuilderView: View {
             HStack(spacing: 16) {
                 Text("\(index + 1)").font(.system(size: 14, weight: .black, design: .monospaced)).foregroundColor(.gray).frame(width: 24)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(partBinding.wrappedValue.master.name).font(.system(.body, design: .rounded).weight(.bold)).foregroundColor(.white).lineLimit(1)
+                    Text(partBinding.wrappedValue.master.name)
+                        .font(.system(.body, design: .rounded).weight(.bold))
+                        .foregroundColor(.white)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .multilineTextAlignment(.leading)
+                    
                     if !partBinding.wrappedValue.isExpanded {
                         HStack(spacing: 0) {
                             dashboardValue(value: String(format: "%.1f", partBinding.wrappedValue.weight), unit: "kg")
@@ -334,37 +336,6 @@ struct RoutineBuilderView: View {
         }
     }
 
-    // 💥 追加：公開設定セクション
-    private var visibilitySection: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("VISIBILITY").font(.system(size: 14, weight: .black, design: .rounded)).foregroundColor(.gray)
-            
-            HStack {
-                Image(systemName: isPublic ? "globe" : "lock.fill")
-                    .foregroundColor(isPublic ? .green : .orange)
-                    .font(.title3)
-                
-                VStack(alignment: .leading) {
-                    Text(isPublic ? "PUBLIC (Shared with Drivers)" : "PRIVATE (Only for You)")
-                        .font(.system(.subheadline, design: .rounded).weight(.bold))
-                        .foregroundColor(.white)
-                    Text(isPublic ? "他のドライバーがこのメニューを見つけてインポートできるようになります" : "自分だけがこのメニューを使用できます")
-                        .font(.caption2)
-                        .foregroundColor(.gray)
-                }
-                
-                Spacer()
-                
-                Toggle("", isOn: $isPublic)
-                    .toggleStyle(SwitchToggleStyle(tint: .green))
-                    .labelsHidden()
-            }
-            .padding()
-            .background(Color(red: 0.15, green: 0.15, blue: 0.15))
-            .clipShape(RoundedRectangle(cornerRadius: 16))
-        }
-    }
-
     private var installButtonSection: some View {
             VStack {
                 Button {
@@ -391,30 +362,17 @@ struct RoutineBuilderView: View {
                         // 編集モード：既存のルーティンを上書き
                         existing.title = routineName
                         existing.themeColor = selectedColor
-                        existing.isPublic = isPublic // 💥 追加
                         existing.ownerName = myDriverName // 💥 追加
                         
                         // 既存の種目を一旦クリアしてから新しいリストを入れる（重複防止）
                         existing.exercises.removeAll()
                         existing.exercises = convertedExercises
                         
-                        // 💥 追加：Firebase同期
-                        if isPublic {
-                            FirebaseManager.shared.uploadWorkoutRoutine(existing)
-                        } else {
-                            FirebaseManager.shared.deleteWorkoutRoutine(existing)
-                        }
-                        
                     } else {
                         // 新規作成モード：新しいルーティンを作成
-                        let newRoutine = WorkoutRoutine(title: routineName, themeColor: selectedColor, ownerName: myDriverName, isPublic: isPublic)
+                        let newRoutine = WorkoutRoutine(title: routineName, themeColor: selectedColor, ownerName: myDriverName)
                         newRoutine.exercises = convertedExercises
                         context.insert(newRoutine) // データベースに登録
-                        
-                        // 💥 追加：Firebase同期
-                        if isPublic {
-                            FirebaseManager.shared.uploadWorkoutRoutine(newRoutine)
-                        }
                     }
                     
                     // 4. ガレージを出る（メニュー画面に戻る）

@@ -35,3 +35,6 @@ Icon
 Network Trash Folder
 Temporary Items
 .apdisk
+
+# 権利を確認できない音源は公開しない
+*.mp3

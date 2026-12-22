@@ -56,8 +56,6 @@ struct ContentView: View {
     
     @AppStorage("safetyCarShields") private var safetyCarShields = 2 
     @AppStorage("driverName") var driverName = "GUEST"
-    @AppStorage("sentNitrosToday") private var sentNitrosToday: String = "" 
-    @AppStorage("lastNitroResetDate") private var lastNitroResetDate: String = "" 
     
     @StateObject private var sessionManager = WorkoutSessionManager.shared
     @State private var showFullWorkout = false
@@ -185,10 +183,6 @@ struct ContentView: View {
             )
             .tabItem{Label("Stats", systemImage: "chart.bar.xaxis")}
             .tag(1)
-            
-            CommunityFeedView()
-                .tabItem{Label("Feed", systemImage: "antenna.radiowaves.left.and.right")}
-                .tag(2)
         }
         .overlay(alignment: .bottom) {
             if sessionManager.activeRoutine != nil && !showFullWorkout {
@@ -204,11 +198,8 @@ struct ContentView: View {
         }
         .onAppear {
             checkActiveDraft()
-            checkNitroReset()
-            if driverName == "GUEST" || driverName.isEmpty { 
-                showOnboarding = true 
-            } else {
-                FirebaseManager.shared.registerDriver(name: driverName) // 💥 既存ユーザの登録
+            if driverName == "GUEST" || driverName.isEmpty {
+                showOnboarding = true
             }
         }
         .fullScreenCover(isPresented: $showOnboarding) {
@@ -284,15 +275,6 @@ struct ContentView: View {
         }
     }
 
-    func checkNitroReset() {
-        let formatter = DateFormatter()
-        formatter.dateFormat = "yyyy-MM-dd"
-        let today = formatter.string(from: Date())
-        if lastNitroResetDate != today {
-            sentNitrosToday = ""
-            lastNitroResetDate = today
-        }
-    }
 }
 
 // MARK: - 🔘 6. EngineStartButton
@@ -348,9 +330,6 @@ struct WorkoutSelectionView: View {
                         Text("Garage").font(.system(.largeTitle, design: .rounded).weight(.heavy)).foregroundColor(.white)
                     }
                     Spacer()
-                    Button(action: { isRootActive = false }) {
-                        Image(systemName: "xmark.circle.fill").font(.title).foregroundColor(.white.opacity(0.3))
-                    }
                 }.padding(.horizontal, 24).padding(.top, 20)
                 
                 ScrollView {
@@ -406,7 +385,6 @@ struct WorkoutSelectionView: View {
                                     .contextMenu {
                                         Button { navTarget = .edit(routine) } label: { Label("Edit Routine", systemImage: "pencil") }
                                         Button(role: .destructive) {
-                                            FirebaseManager.shared.deleteWorkoutRoutine(routine)
                                             context.delete(routine)
                                         } label: { Label("Delete", systemImage: "trash") }
                                     }
@@ -484,13 +462,13 @@ struct RoutineCard: View {
 
 // MARK: - 🟢 13. BlinkingStatusView
 struct BlinkingStatusView: View {
-    @ObservedObject var firebaseManager = FirebaseManager.shared
-    @AppStorage("driverName") private var driverName = "GUEST"
+    @ObservedObject private var sessionManager = WorkoutSessionManager.shared
+    @Query private var logs: [WorkoutLog]
     @State private var isBlinking = false
     
     var currentStatus: WorkoutStatus {
-        if firebaseManager.liveTelemetries.contains(where: { $0.ownerName == driverName }) { return .training }
-        if firebaseManager.leaderboardEntries.contains(where: { $0.ownerName == driverName && Calendar.current.isDateInToday($0.date) }) { return .finished }
+        if sessionManager.activeRoutine != nil { return .training }
+        if logs.contains(where: { Calendar.current.isDateInToday($0.date) }) { return .finished }
         return .idle
     }
     
@@ -515,9 +493,10 @@ struct SettingsView: View {
     @AppStorage("isShiftSoundEnabled") var isShiftSoundEnabled = true
     @AppStorage("isHapticEnabled") var isHapticEnabled = true
     @AppStorage("driverName") var driverName = "GUEST"
-    
+
     @Environment(\.dismiss) var dismiss
-    
+    @State private var tempName: String = ""
+
     var body: some View {
         NavigationStack {
             Form {
@@ -525,10 +504,12 @@ struct SettingsView: View {
                     HStack {
                         Label("ドライバー名", systemImage: "person.text.rectangle.fill")
                         Spacer()
-                        TextField("名前を入力", text: $driverName).multilineTextAlignment(.trailing).foregroundColor(.cyan)
+                        TextField("名前を入力", text: $tempName)
+                            .multilineTextAlignment(.trailing)
+                            .foregroundColor(.cyan)
                     }
                 }.listRowBackground(Color(white: 0.15)).foregroundColor(.white)
-                
+
                 Section(header: Text("SOUND & HAPTIC").font(.custom("AvenirNext-Bold", size: 12))) {
                     Toggle(isOn: $isEngineSoundEnabled) { Label("エンジン始動音", systemImage: "bolt.fill") }
                     Toggle(isOn: $isShiftSoundEnabled) { Label("シフト操作音", systemImage: "gauge.with.needle.fill") }
@@ -537,11 +518,22 @@ struct SettingsView: View {
             }
             .scrollContentBackground(.hidden).background(Color.black)
             .navigationTitle("SYSTEM SETTINGS").navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .navigationBarTrailing) { Button("DONE") { dismiss() }.font(.headline).foregroundColor(.cyan) } }
+            .toolbar { 
+                ToolbarItem(placement: .navigationBarTrailing) { 
+                    Button("DONE") {
+                        if !tempName.isEmpty { driverName = tempName }
+                        dismiss()
+                    }
+                    .font(.headline)
+                    .foregroundColor(.cyan)
+                } 
+            }
+            .onAppear {
+                tempName = driverName
+            }
         }
     }
 }
-
 // MARK: - 🏁 15. OnboardingView
 struct OnboardingView: View {
     @Binding var driverName: String
@@ -556,13 +548,11 @@ struct OnboardingView: View {
             VStack(spacing: 30) {
                 Image(systemName: "person.crop.circle.badge.plus").font(.system(size: 80)).foregroundColor(.cyan)
                 Text("DRIVER REGISTRATION").font(.system(size: 24, weight: .black, design: .rounded)).foregroundColor(.white)
-                Text("コミュニティやテレメトリ同期に使用する\nドライバー名を入力してください。").font(.subheadline).foregroundColor(.gray).multilineTextAlignment(.center)
+                Text("アプリ内に表示する\nドライバー名を入力してください。").font(.subheadline).foregroundColor(.gray).multilineTextAlignment(.center)
                 TextField("例: BRIAN", text: $tempName).font(.title2.bold()).foregroundColor(.cyan).multilineTextAlignment(.center).padding().background(Color(white: 0.15)).cornerRadius(12).padding(.horizontal, 40)
                 Button {
                     if !tempName.isEmpty {
                         driverName = tempName
-                        FirebaseManager.shared.registerDriver(name: tempName) // 💥 追加
-                        FirebaseManager.shared.startListeningToNitroNotifications(for: tempName)
                         if AppSettings.shared.isHapticEnabled { UIImpactFeedbackGenerator(style: .heavy).impactOccurred() }
                         dismiss()
                     }
